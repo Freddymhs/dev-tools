@@ -1,3 +1,5 @@
+🤖 Proyecto asistido por IA — NO se contabiliza en CV/resume (no es práctica manual real).
+
 # dev-tools
 
 Scripts de línea de comandos para automatizar tareas de desarrollo: exportar código fuente, dividir archivos grandes, descargar y cortar videos, transcribir audio.

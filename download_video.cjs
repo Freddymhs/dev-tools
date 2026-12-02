@@ -7,7 +7,9 @@ loadEnv();
 
 const { MEDIA_DOWNLOADS, LAST_VIDEO } = require("./lib/paths.cjs");
 
-const url = process.argv[2] || process.env.DOWNLOAD_URL;
+const argv2 = process.argv[2];
+const envUrl = process.env.DOWNLOAD_URL;
+const url = argv2 || envUrl;
 
 if (!url) {
   console.error("Falta URL: pasar como argumento o variable DOWNLOAD_URL");

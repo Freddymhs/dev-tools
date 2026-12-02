@@ -1,4 +1,3 @@
-const { execSync } = require("child_process");
 const fs = require("fs");
 const path = require("path");
 const { loadEnv } = require("./lib/env.cjs");
@@ -7,18 +6,28 @@ loadEnv();
 
 const { MEDIA_PARTS, MEDIA_TRANSCRIPTS } = require("./lib/paths.cjs");
 const { MEDIA_EXTENSIONS } = require("./lib/media.cjs");
+const { selectEngine } = require("./lib/transcribers/index.cjs");
 
 const PARTS_DIR = MEDIA_PARTS;
 const TRANSCRIPTS_DIR = MEDIA_TRANSCRIPTS;
-const whisperModel = process.env.WHISPER_MODEL || "small";
-const whisperBin = process.env.WHISPER_BIN || "whisper";
+// Extensiones que producen los motores según su formato de salida; se usan para
+// limpiar transcripciones previas sin importar con qué formato se generaron.
+const TRANSCRIPT_EXTENSIONS = new Set([".txt", ".vtt", ".srt", ".tsv", ".json"]);
 
-try {
-  execSync(`which ${whisperBin}`, { stdio: "ignore" });
-} catch {
-  console.error(
-    `${whisperBin} no está instalado. Instalar con: pip install openai-whisper`,
-  );
+const pickEngine = () => {
+  try {
+    return selectEngine();
+  } catch (err) {
+    console.error(err.message);
+    process.exit(1);
+  }
+};
+
+const engine = pickEngine();
+
+const availability = engine.checkAvailable();
+if (!availability.ok) {
+  console.error(availability.message);
   process.exit(1);
 }
 
@@ -44,20 +53,17 @@ if (parts.length === 0) {
 
 if (fs.existsSync(TRANSCRIPTS_DIR)) {
   fs.readdirSync(TRANSCRIPTS_DIR)
-    .filter((f) => f.endsWith(".txt"))
+    .filter((f) => TRANSCRIPT_EXTENSIONS.has(path.extname(f).toLowerCase()))
     .forEach((f) => fs.unlinkSync(path.join(TRANSCRIPTS_DIR, f)));
 }
 fs.mkdirSync(TRANSCRIPTS_DIR, { recursive: true });
 
-console.log(`${parts.length} partes encontradas. Modelo: ${whisperModel}`);
+console.log(`${parts.length} partes encontradas. ${engine.describe()}`);
 
 for (const part of parts) {
   const partName = path.basename(part);
   console.log(`\nTranscribiendo: ${partName}`);
-  execSync(
-    `${whisperBin} "${part}" --model ${whisperModel} --output_format txt --output_dir "${TRANSCRIPTS_DIR}"`,
-    { stdio: "inherit" },
-  );
+  engine.transcribe({ inputFile: part, outputDir: TRANSCRIPTS_DIR });
 }
 
 console.log(`\n✅ Transcripciones completadas en: ${TRANSCRIPTS_DIR}`);

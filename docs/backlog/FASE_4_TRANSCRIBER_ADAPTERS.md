@@ -1,6 +1,6 @@
 # FASE 4: Transcripción — Adapters intercambiables (Open/Closed)
 
-**Status**: 📋 Backlog
+**Status**: ✅ COMPLETADA
 **Prioridad**: Baja
 **Dependencias**: FASE_3
 
@@ -40,6 +40,6 @@ No es bloqueante — `WHISPER_BIN` actual sigue funcionando para motores whisper
 
 ## Criterios de Aceptación
 
-- [ ] `transcript_video.cjs` no contiene lógica específica de whisper (vive en `lib/transcribers/whisper.cjs`)
-- [ ] Tests existentes de `transcript_video.cjs` (whisper, `WHISPER_BIN`, audio `.m4a`) siguen pasando sin cambios de comportamiento
-- [ ] Agregar un motor nuevo = 1 archivo en `lib/transcribers/` + 1 línea en `selectEngine()`, sin tocar `transcript_video.cjs`
+- [x] `transcript_video.cjs` no contiene lógica específica de whisper (vive en `lib/transcribers/whisper.cjs`)
+- [x] Tests existentes de `transcript_video.cjs` (whisper, `WHISPER_BIN`, audio `.m4a`) siguen pasando sin cambios de comportamiento
+- [x] Agregar un motor nuevo = 1 archivo en `lib/transcribers/` + 1 línea en `selectEngine()`, sin tocar `transcript_video.cjs`

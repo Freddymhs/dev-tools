@@ -1,0 +1,7 @@
+#!/bin/sh
+# fake ollama: `ollama run <modelo> <archivo>` emite una transcripción por stdout.
+# El adapter captura stdout y escribe el .txt él mismo.
+shift 2 2>/dev/null
+FILE="$1"
+BASE=$(basename "$FILE" | sed 's/\.[^.]*$//')
+echo "[fake-ollama] transcript de $BASE"

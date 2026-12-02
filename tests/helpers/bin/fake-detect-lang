@@ -1,0 +1,4 @@
+#!/bin/sh
+# fake detector de idioma: imprime FAKE_DETECT_LANG (default "en").
+# Args reales: <model> <audio_path> <candidatos_csv> — los ignora.
+echo "${FAKE_DETECT_LANG:-en}"

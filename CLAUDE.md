@@ -26,7 +26,7 @@ npm run tui   # menú interactivo con flechas — punto de entrada recomendado
 
 ### Tests
 ```bash
-npm test               # 35 tests: unit + integration
+npm test               # 41 tests: unit + integration
 npm run test:unit      # solo unit (lib/env, lib/paths)
 npm run test:integration  # solo integration (scripts + pipeline)
 npm run test:setup     # genera fixtures de video con ffmpeg (correr una vez)
@@ -38,7 +38,7 @@ npm run test:setup     # genera fixtures de video con ffmpeg (correr una vez)
 
 **TUI (`tui.cjs` + `lib/`):**
 - `tui.cjs` — orquestador: menú → operación → pide variables `alwaysAsk` (siempre, ej: `DOWNLOAD_URL`, `PROJECT_PATH`) → las pasa como env var directo al proceso hijo (spawn), sin persistir en disco → ejecuta scripts.
-- `lib/env.cjs` — `loadEnv` (lee `.env` y `.env.local` hacia `process.env`). Solo config "set once" (`WHISPER_MODEL`, `WHISPER_BIN`, `DEV_TOOLS_OUTPUT_BASE`); valores por-corrida ya no pasan por aquí.
+- `lib/env.cjs` — `loadEnv` (lee `.env` y `.env.local` hacia `process.env`). Solo config "set once" (`WHISPER_MODEL`, `WHISPER_BIN`, `TRANSCRIBER_ENGINE`, `OLLAMA_MODEL`, `DEV_TOOLS_OUTPUT_BASE`); valores por-corrida ya no pasan por aquí.
 - `lib/runner.cjs` — `run(script, extraEnv)`: spawn subprocess con `stdio:inherit` y `env: {...process.env, ...extraEnv}`, devuelve Promise<exitCode>.
 - `lib/menu.cjs` — `mainMenu`, `submenu`, `askVar` sobre `prompts`.
 
@@ -71,7 +71,9 @@ Rutas centralizadas en `lib/paths.cjs`. Comportamiento por script: `split_markdo
 - `split_markdown.cjs` — divide un `.md` grande por líneas usando stream, respeta bloques de código. Limpia `2_parts/` antes de escribir. Sin args: lee `~/Documents/dev-tools/code/1_raw/BUNDLE.md` y escribe en `~/Documents/dev-tools/code/2_parts/`. Con args: comportamiento legacy (escribe junto al input).
 - `split_video.cjs` — lee duración con ffmpeg, calcula segmentos iguales, corta con `-c copy`. Limpia `2_parts/` antes de escribir (vía `MEDIA_EXTENSIONS`). Video/audio corto (≤ umbral): copia como parte única. Lee CLI arg, `VIDEO_PATH` o `.last_video`. Umbral configurable via `DEV_TOOLS_SPLIT_SECONDS`. Salida: `~/Documents/dev-tools/media/2_parts/`.
 - `download_video.cjs` — dual behavior según CLI arg/`DOWNLOAD_URL`: si es URL (`http://`/`https://`), verifica `yt-dlp` y descarga en 720p en `1_downloads/`; si es ruta local (video o audio), verifica que el archivo exista y lo registra directamente. En ambos casos persiste la ruta en `.last_video`.
-- `transcript_video.cjs` — verifica el binario `WHISPER_BIN` (default `whisper`), escanea `~/Documents/dev-tools/media/2_parts/` por archivos de video o audio (vía `MEDIA_EXTENSIONS`), limpia `3_transcripts/` antes de transcribir. Lee `WHISPER_MODEL` (default `small`). Salida: `~/Documents/dev-tools/media/3_transcripts/`.
+- `transcript_video.cjs` — selecciona un motor de transcripción vía `selectEngine()` (default `whisper`, override con `TRANSCRIBER_ENGINE`), valida su disponibilidad (`engine.checkAvailable()`), escanea `~/Documents/dev-tools/media/2_parts/` por archivos de video o audio (vía `MEDIA_EXTENSIONS`), limpia `3_transcripts/` antes de transcribir y delega cada parte a `engine.transcribe({ inputFile, outputDir })`. No contiene lógica específica de ningún motor. Salida: `~/Documents/dev-tools/media/3_transcripts/`.
+
+**Motores de transcripción (`lib/transcribers/`):** patrón Strategy + Adapter + Registry. Contrato común por adapter: `checkAvailable()` → `{ ok, message? }`, `transcribe({ inputFile, outputDir })`, `describe()` → string de log. `lib/transcribers/index.cjs` exporta `selectEngine(name)`: resuelve `name` → arg → `TRANSCRIBER_ENGINE` → default `whisper`; lanza si el motor es desconocido. Adapters: `whisper.cjs` (motores whisper-compatibles vía `WHISPER_BIN`/`WHISPER_MODEL`/`WHISPER_OUTPUT_FORMAT`/`WHISPER_LANGUAGE`; auto-detección restringida vía `WHISPER_LANGUAGES` CSV — delega en `detect_lang.py` para elegir solo entre esos idiomas, `WHISPER_LANGUAGE` fijo gana sobre la detección) y `ollama.cjs` (`ollama run <OLLAMA_MODEL>` capturando stdout, escribe el `.txt` él mismo). Agregar un motor = 1 archivo en `lib/transcribers/` + 1 línea en `ENGINES` de `index.cjs`, sin tocar `transcript_video.cjs`.
 
 ## Configuración (`.env.local`)
 
@@ -81,6 +83,11 @@ Solo config "set once", reusada entre corridas — NUNCA inputs por-corrida (eso
 WHISPER_MODEL=small              # identificador completo de modelo whisper: tiny | base | small | medium | large-v3 | large-v3-turbo | *.en
 WHISPER_BIN=whisper               # opcional, default whisper. Cambiar para usar otro motor de transcripción
                                   # (faster-whisper, whisper.cpp, etc.) compatible con --model/--output_format/--output_dir
+WHISPER_LANGUAGES=es,en           # opcional. Auto-detección restringida a estos idiomas (CSV). Ignorado si WHISPER_LANGUAGE fijo. Requiere openai-whisper en python3
+WHISPER_DETECT_BIN=...            # opcional, default "python3 lib/transcribers/detect_lang.py". Detector alterno: <bin> <model> <audio> <csv> imprime el código por stdout
+TRANSCRIBER_ENGINE=whisper        # opcional, default whisper. Selecciona el adapter de lib/transcribers/ (whisper | ollama)
+OLLAMA_MODEL=<modelo>             # requerido si TRANSCRIBER_ENGINE=ollama
+OLLAMA_BIN=ollama                 # opcional, default ollama
 DEV_TOOLS_OUTPUT_BASE=/ruta       # opcional, default ~/Documents/dev-tools
 ```
 

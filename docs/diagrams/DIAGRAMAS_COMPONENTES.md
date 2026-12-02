@@ -22,6 +22,13 @@ flowchart LR
         FFMPEG[ffmpeg]
         YTDLP[yt-dlp]
         WHISPER[whisper]
+        OLLAMA[ollama]
+    end
+
+    subgraph transcribers["lib/transcribers/ (Strategy + Adapter + Registry)"]
+        SELECT[selectEngine]
+        AD_WHISPER[whisper.cjs]
+        AD_OLLAMA[ollama.cjs]
     end
 
     subgraph output["~/Documents/dev-tools/"]
@@ -45,7 +52,7 @@ flowchart LR
     INPUTS -->|PROJECT_PATH| GEN
     INPUTS -->|DOWNLOAD_URL| DL
     INPUTS -->|VIDEO_PATH| SPLIT_VID
-    ENV -->|WHISPER_MODEL · WHISPER_BIN| TR
+    ENV -->|WHISPER_MODEL · WHISPER_BIN · TRANSCRIBER_ENGINE| TR
 
     GEN --> CODE_RAW
     SPLIT_MD --> CODE_PARTS
@@ -59,7 +66,11 @@ flowchart LR
     SPLIT_VID --> MEDIA_PARTS
     LAST_VIDEO -->|fallback si no hay VIDEO_PATH| SPLIT_VID
 
-    TR --> WHISPER
+    TR --> SELECT
+    SELECT -->|default| AD_WHISPER
+    SELECT -->|TRANSCRIBER_ENGINE=ollama| AD_OLLAMA
+    AD_WHISPER --> WHISPER
+    AD_OLLAMA --> OLLAMA
     MEDIA_PARTS -->|input| TR
     TR --> MEDIA_TR
 ```
@@ -98,7 +109,7 @@ flowchart TB
         MEDIA[media/1_downloads · 2_parts · 3_transcripts]
     end
 
-    ENVFILE[".env.local\n(set-once: WHISPER_MODEL, WHISPER_BIN, DEV_TOOLS_OUTPUT_BASE)"]
+    ENVFILE[".env.local\n(set-once: WHISPER_MODEL, WHISPER_BIN, TRANSCRIBER_ENGINE, OLLAMA_MODEL, DEV_TOOLS_OUTPUT_BASE)"]
 
     User --> tui
     MAIN --> MENU
@@ -138,3 +149,42 @@ sequenceDiagram
     TR-->>TUI: exit 0 + transcripts en media/3_transcripts/
     TUI->>U: ✅ Pipeline completado
 ```
+
+---
+
+## Motor de transcripción — selector extensible (Strategy + Adapter + Registry)
+
+Propósito: el motor de transcripción se elige por configuración, y agregar uno nuevo **no toca al llamador**
+(`transcript_video.cjs` no cambia). El selector vive en `lib/transcribers/index.cjs`: `DEFAULT_ENGINE = 'whisper'`,
+lee `TRANSCRIBER_ENGINE` del `.env.local`, y resuelve el adapter desde un registry (`whisper` → `whisper.cjs`,
+`ollama` → `ollama.cjs`). **Actualizar esta sección al agregar/quitar un adapter en `lib/transcribers/`.**
+
+```mermaid
+flowchart LR
+    TR["transcript_video.cjs<br/>(no cambia nunca)"]:::fijo
+    ENV[".env.local<br/>TRANSCRIBER_ENGINE"]:::cfg
+    SEL{"selectEngine<br/>(index.cjs · default: whisper)"}:::sel
+    AW["whisper.cjs<br/>(adapter)"]:::ad
+    AO["ollama.cjs<br/>(adapter)"]:::ad
+    AN["adapter nuevo<br/>(se agrega al registry,<br/>sin tocar el llamador)"]:::fut
+    OUT[("media/3_transcripts/<br/>archivo .txt")]:::out
+
+    TR -->|"¿qué motor uso?"| SEL
+    ENV -.->|lee| SEL
+    SEL -->|"=whisper (default)"| AW
+    SEL -->|"=ollama"| AO
+    SEL -.->|"futuro"| AN
+    AW --> OUT
+    AO --> OUT
+    AN -.-> OUT
+
+    classDef fijo fill:#e5e7eb,stroke:#374151,color:#111827,stroke-width:2px
+    classDef cfg fill:#ede9fe,stroke:#6d28d9,color:#4c1d95
+    classDef sel fill:#fef9c3,stroke:#ca8a04,color:#713f12,stroke-width:2px
+    classDef ad fill:#dbeafe,stroke:#1d4ed8,color:#1e3a8a
+    classDef fut fill:#fff7ed,stroke:#f97316,color:#9a3412,stroke-dasharray:4 3
+    classDef out fill:#dcfce7,stroke:#16a34a,color:#14532d
+```
+
+El patrón (selector + registry + adapters intercambiables por env) es el que se refleja hacia el framework real:
+un motor se reemplaza sin tocar quien lo usa. Fuente de verdad: `lib/transcribers/index.cjs`.

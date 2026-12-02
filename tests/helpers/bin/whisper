@@ -1,11 +1,14 @@
 #!/bin/sh
-# fake whisper: genera un .txt vacío por cada archivo de entrada
+# fake whisper: genera un .txt por cada archivo de entrada.
+# Registra el --language recibido en el contenido para poder verificarlo.
 FILE=""
 OUTPUT_DIR="."
+LANG=""
 
 while [ "$#" -gt 0 ]; do
   case "$1" in
     --output_dir) OUTPUT_DIR="$2"; shift 2;;
+    --language) LANG="$2"; shift 2;;
     --model|--output_format) shift 2;;
     -*) shift;;
     *) FILE="$1"; shift;;
@@ -15,5 +18,5 @@ done
 if [ -n "$FILE" ]; then
   BASE=$(basename "$FILE" | sed 's/\.[^.]*$//')
   mkdir -p "$OUTPUT_DIR"
-  echo "[fake-whisper] transcript de $BASE" > "$OUTPUT_DIR/$BASE.txt"
+  echo "[fake-whisper] transcript de $BASE lang=$LANG" > "$OUTPUT_DIR/$BASE.txt"
 fi
