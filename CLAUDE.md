@@ -26,8 +26,8 @@ npm run tui   # menú interactivo con flechas — punto de entrada recomendado
 
 ### Tests
 ```bash
-npm test               # 41 tests: unit + integration
-npm run test:unit      # solo unit (lib/env, lib/paths)
+npm test               # 47 tests: unit + integration
+npm run test:unit      # solo unit (lib/env, lib/paths, lib/menu)
 npm run test:integration  # solo integration (scripts + pipeline)
 npm run test:setup     # genera fixtures de video con ffmpeg (correr una vez)
 ```
