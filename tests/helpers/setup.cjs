@@ -46,11 +46,18 @@ const makeEnv = (outputBase, extraVars = {}) => {
 };
 
 /** Ejecuta un script del proyecto como subproceso y devuelve el resultado */
-const runScript = (scriptName, env) =>
-  spawnSync('node', [path.join(ROOT, scriptName)], {
+const runScript = (scriptName, env, args = []) =>
+  spawnSync('node', [path.join(ROOT, scriptName), ...args], {
     env,
     encoding: 'utf8',
     cwd: ROOT,
   });
 
-module.exports = { createTestDir, makeEnv, runScript, ROOT, FIXTURES };
+/**
+ * Texto que ejecuta un comando si algún script lo pasa por el shell: crea el archivo $CANARY.
+ * Va por variable porque un nombre de archivo no puede llevar "/".
+ */
+const HOSTILE_TEXT = 'Gané $5000 $(touch "$CANARY") `touch "$CANARY"` "hoy"';
+const canaryPath = (dir) => path.join(dir, 'CANARY');
+
+module.exports = { createTestDir, makeEnv, runScript, ROOT, FIXTURES, HOSTILE_TEXT, canaryPath };

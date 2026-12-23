@@ -113,6 +113,22 @@ const SPECIAL_FILES = new Set([
 ]);
 
 // ══════════════════════════════════════════════════════════════
+// Archivos con credenciales: el bundle se comparte con una IA, así que nunca entran.
+// Los patrones por nombre exigen extensión de datos para no descartar código
+// (credentials.service.ts sí entra).
+// ══════════════════════════════════════════════════════════════
+const SECRET_FILE_NAMES = [
+    /\.env$/i,
+    /^settings\.local\.json$/i,
+    /(credential|secret|service[-_]?account).*\.(json|ya?ml|toml|ini|xml|txt|md|mdx|rst)$/i,
+];
+const PRIVATE_KEY_CONTENT = /-----BEGIN [A-Z ]*PRIVATE KEY-----(?:\\n|\s)*[A-Za-z0-9+/]{40,}/;
+
+const hasSecrets = (filePath) =>
+    SECRET_FILE_NAMES.some((pattern) => pattern.test(path.basename(filePath)))
+    || PRIVATE_KEY_CONTENT.test(fs.readFileSync(filePath, 'utf-8'));
+
+// ══════════════════════════════════════════════════════════════
 // Recorrido recursivo del proyecto
 // ══════════════════════════════════════════════════════════════
 function walk(dir) {
@@ -131,7 +147,8 @@ function walk(dir) {
         const fullPath = path.join(dir, entry);
         let stat;
         try {
-            stat = fs.statSync(fullPath);
+            // lstat no sigue enlaces simbólicos: evita bucles y archivos de fuera del proyecto
+            stat = fs.lstatSync(fullPath);
         } catch {
             return;
         }
@@ -170,14 +187,21 @@ if (!fs.existsSync(rootDir)) {
     process.exit(1);
 }
 
+if (!fs.statSync(rootDir).isDirectory()) {
+    console.error(`Error: la ruta no es un directorio: ${rootDir}`);
+    process.exit(1);
+}
+
 const allFiles = walk(rootDir);
 
 // No incluir el propio BUNDLE ni los scripts auxiliares en el resultado
-const filteredFiles = allFiles.filter(f => {
+const candidateFiles = allFiles.filter(f => {
     const base = path.basename(f);
     return base !== 'BUNDLE.md' && base !== 'generate_bundle.cjs' && base !== 'split_markdown.cjs'
         && !base.startsWith('BUNDLE_part');
 });
+const secretFiles = candidateFiles.filter(hasSecrets);
+const filteredFiles = candidateFiles.filter((f) => !secretFiles.includes(f));
 
 const header = `# Resumen Completo del Proyecto — Modo Offline
 
@@ -252,3 +276,7 @@ fs.writeFileSync(path.join(OUTPUT_DIR, 'BUNDLE.md'), header + fileDetails + foot
 console.log(`✅ BUNDLE.md generado con éxito.`);
 console.log(`   📁 Archivos procesados: ${filteredFiles.length}`);
 console.log(`   📝 Líneas totales: ${totalLinesProcessed}`);
+if (secretFiles.length > 0) {
+    console.log(`   🔒 Omitidos por contener credenciales: ${secretFiles.length}`);
+    secretFiles.forEach((f) => console.log(`      - ${path.relative(rootDir, f)}`));
+}

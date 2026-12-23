@@ -61,3 +61,43 @@ describe('split_markdown.cjs', () => {
     freshCtx.cleanup();
   });
 });
+
+describe('split_markdown.cjs con un archivo por argumento', () => {
+  const setupUserDocs = (t) => {
+    const ctx = createTestDir();
+    t.after(() => ctx.cleanup());
+    const docsDir = path.join(ctx.dir, 'docs');
+    fs.mkdirSync(docsDir);
+    const inputFile = path.join(docsDir, 'README.md');
+    fs.writeFileSync(inputFile, '# uno\n\n# dos\n\n# tres\n');
+    fs.writeFileSync(path.join(docsDir, 'NOTAS.md'), 'mis notas');
+    return { env: makeEnv(ctx.dir), docsDir, inputFile };
+  };
+
+  test('no borra el archivo de entrada ni los .md vecinos', (t) => {
+    const { env, docsDir, inputFile } = setupUserDocs(t);
+    const result = runScript('split_markdown.cjs', env, [inputFile]);
+
+    assert.equal(result.status, 0, `stderr: ${result.stderr}`);
+    assert.deepEqual(fs.readdirSync(docsDir).sort(), ['NOTAS.md', 'README.md', 'README_part01.md']);
+    assert.equal(fs.readFileSync(path.join(docsDir, 'NOTAS.md'), 'utf8'), 'mis notas');
+  });
+
+  test('la segunda corrida limpia solo las partes de ese archivo', (t) => {
+    const { env, docsDir, inputFile } = setupUserDocs(t);
+    fs.writeFileSync(path.join(docsDir, 'README_part09.md'), 'parte vieja');
+    fs.writeFileSync(path.join(docsDir, 'README_particular.md'), 'del usuario');
+    runScript('split_markdown.cjs', env, [inputFile, '2']);
+
+    const files = fs.readdirSync(docsDir);
+    assert.ok(files.includes('README_part02.md'), `archivos: ${files}`);
+    assert.ok(!files.includes('README_part09.md'), 'la parte vieja debía limpiarse');
+    assert.ok(files.includes('README_particular.md'), 'ese archivo no es una parte');
+  });
+
+  test('si la lectura falla termina con código de error', (t) => {
+    const { env, docsDir } = setupUserDocs(t);
+    const result = runScript('split_markdown.cjs', env, [docsDir]);
+    assert.notEqual(result.status, 0);
+  });
+});

@@ -3,7 +3,9 @@ const { test, describe, after } = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('fs');
 const path = require('path');
-const { createTestDir, makeEnv, runScript, FIXTURES } = require('../helpers/setup.cjs');
+const {
+  createTestDir, makeEnv, runScript, FIXTURES, HOSTILE_TEXT, canaryPath,
+} = require('../helpers/setup.cjs');
 
 const setupParts = (partsDir, videoFile) => {
   fs.mkdirSync(partsDir, { recursive: true });
@@ -217,5 +219,78 @@ describe('transcript_video.cjs', () => {
     const result = runScript('transcript_video.cjs', env);
     assert.notEqual(result.status, 0);
     assert.ok(result.stderr.includes('split-video'), `stderr: ${result.stderr}`);
+  });
+});
+
+describe('transcript_video.cjs con un nombre de archivo hostil', () => {
+  const transcribeHostile = (t, extraVars) => {
+    const ctx = createTestDir();
+    t.after(() => ctx.cleanup());
+    const partsDir = path.join(ctx.dir, 'media', '2_parts');
+    fs.mkdirSync(partsDir, { recursive: true });
+    fs.copyFileSync(path.join(FIXTURES, 'short.mp4'), path.join(partsDir, `${HOSTILE_TEXT}.mp4`));
+    const env = makeEnv(ctx.dir, { CANARY: canaryPath(ctx.dir), ...extraVars });
+    return { ctx, result: runScript('transcript_video.cjs', env) };
+  };
+
+  const ENGINES_UNDER_TEST = {
+    whisper: {},
+    'whisper con detección de idioma': { WHISPER_LANGUAGES: 'es,en', WHISPER_DETECT_BIN: 'fake-detect-lang' },
+    ollama: { TRANSCRIBER_ENGINE: 'ollama', OLLAMA_MODEL: 'fake-model' },
+  };
+
+  Object.entries(ENGINES_UNDER_TEST).forEach(([name, extraVars]) => {
+    test(`${name}: transcribe con su nombre y no se ejecuta nada`, (t) => {
+      const { ctx, result } = transcribeHostile(t, extraVars);
+      assert.equal(result.status, 0, `stderr: ${result.stderr}`);
+      assert.deepEqual(
+        fs.readdirSync(path.join(ctx.dir, 'media', '3_transcripts')),
+        [`${HOSTILE_TEXT}.txt`],
+      );
+      assert.ok(!fs.existsSync(canaryPath(ctx.dir)), 'el nombre ejecutó un comando');
+    });
+  });
+});
+
+describe('transcript_video.cjs con comandos configurados de varias palabras', () => {
+  test('WHISPER_DETECT_BIN="sh <script>" sigue funcionando como documenta .env.example', (t) => {
+    const ctx = createTestDir();
+    t.after(() => ctx.cleanup());
+    setupParts(path.join(ctx.dir, 'media', '2_parts'), path.join(FIXTURES, 'short.mp4'));
+    const detector = path.join(FIXTURES, '../helpers/bin/fake-detect-lang');
+    const env = makeEnv(ctx.dir, {
+      WHISPER_LANGUAGES: 'es,en', WHISPER_DETECT_BIN: `sh ${detector}`, FAKE_DETECT_LANG: 'es',
+    });
+
+    const result = runScript('transcript_video.cjs', env);
+
+    assert.equal(result.status, 0, `stderr: ${result.stderr}`);
+    const content = fs.readFileSync(path.join(ctx.dir, 'media', '3_transcripts', 'short.txt'), 'utf8');
+    assert.ok(content.includes('lang=es'), content);
+  });
+});
+
+describe('transcript_video.cjs acepta la config escrita como en CLAUDE.md', () => {
+  // Detector que responde con el último candidato que recibe
+  const LAST_CANDIDATE_DETECTOR = "sh -c 'echo \"${3##*,}\"' sh";
+
+  const transcribeWith = (t, extraVars) => {
+    const ctx = createTestDir();
+    t.after(() => ctx.cleanup());
+    setupParts(path.join(ctx.dir, 'media', '2_parts'), path.join(FIXTURES, 'short.mp4'));
+    const result = runScript('transcript_video.cjs', makeEnv(ctx.dir, extraVars));
+    assert.equal(result.status, 0, `stderr: ${result.stderr}`);
+    return fs.readFileSync(path.join(ctx.dir, 'media', '3_transcripts', 'short.txt'), 'utf8').trim();
+  };
+
+  test('un comentario al final de WHISPER_LANGUAGES no llega al detector', (t) => {
+    const content = transcribeWith(t, {
+      WHISPER_LANGUAGES: 'es,en           # opcional', WHISPER_DETECT_BIN: LAST_CANDIDATE_DETECTOR,
+    });
+    assert.match(content, /lang=en$/);
+  });
+
+  test('un valor entre comillas llega sin las comillas', (t) => {
+    assert.match(transcribeWith(t, { WHISPER_LANGUAGE: '"es"' }), /lang=es$/);
   });
 });

@@ -5,6 +5,10 @@ const path = require('path');
 
 const args = process.argv.slice(2);
 
+if (process.env.FAKE_YTDLP_LOG) {
+  fs.appendFileSync(process.env.FAKE_YTDLP_LOG, JSON.stringify(args) + '\n');
+}
+
 const isSkipDownload = args.includes('--skip-download');
 const printIdx = args.indexOf('--print');
 const isPrintFilename = printIdx !== -1 && args[printIdx + 1] === 'filename';
@@ -26,6 +30,12 @@ const expectedPath = template
 
 if (isSkipDownload && isPrintFilename) {
   process.stdout.write(expectedPath + '\n');
+  process.exit(0);
+}
+
+// yt-dlp termina en 0 sin bajar nada, por ejemplo, si el video ya figura en su --download-archive
+if (process.env.FAKE_YTDLP_SKIP) {
+  process.stdout.write('[download] has already been recorded in the archive\n');
   process.exit(0);
 }
 

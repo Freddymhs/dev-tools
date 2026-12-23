@@ -26,7 +26,7 @@ npm run tui   # menú interactivo con flechas — punto de entrada recomendado
 
 ### Tests
 ```bash
-npm test               # 47 tests: unit + integration
+npm test               # 71 tests: unit + integration
 npm run test:unit      # solo unit (lib/env, lib/paths, lib/menu)
 npm run test:integration  # solo integration (scripts + pipeline)
 npm run test:setup     # genera fixtures de video con ffmpeg (correr una vez)
@@ -46,7 +46,8 @@ npm run test:setup     # genera fixtures de video con ffmpeg (correr una vez)
 - Carga de entorno: `const { loadEnv } = require('./lib/env.cjs'); loadEnv();` ANTES de requerir `lib/paths.cjs` — así `DEV_TOOLS_OUTPUT_BASE` definido en `.env.local` aplica (paths.cjs exporta getters que leen `process.env` en el momento de acceso, no al `require`).
 - Rutas de output: `const { ... } = require('./lib/paths.cjs');` — base en `~/Documents/dev-tools/` (override via `DEV_TOOLS_OUTPUT_BASE`), exporta `CODE_RAW`, `CODE_PARTS`, `MEDIA_DOWNLOADS`, `MEDIA_PARTS`, `MEDIA_TRANSCRIPTS`, `LAST_VIDEO`.
 - Inputs por-corrida (`PROJECT_PATH`, `DOWNLOAD_URL`, `VIDEO_PATH`): CLI arg primero, env var (pasada por el TUI al spawn) como fallback. Nunca se leen/escriben en `.env.local`.
-- Errores: `console.error()` + `process.exit(1)`. `execSync` sin try/catch — falla ruidosamente.
+- Errores: `console.error()` + `process.exit(1)`. Los procesos externos van sin try/catch — falla ruidosamente.
+- URLs y nombres de archivo son datos de afuera (el nombre sale del título del video): nunca interpolarlos en un string de shell. Usar `execFileSync(bin, args)`, o `runConfiguredCommand` de `lib/exec.cjs` si el binario es configurable por `.env.local`.
 - Prohibido hardcodear rutas de output en scripts de `package.json` — resolverlas via `lib/paths.cjs` (ej: `node -e` con `CODE_RAW`); la base es configurable via `DEV_TOOLS_OUTPUT_BASE`.
 
 **Estructura de outputs:**
@@ -67,9 +68,9 @@ Rutas centralizadas en `lib/paths.cjs`. Comportamiento por script: `split_markdo
 **Extensiones soportadas:** `lib/media.cjs` exporta `MEDIA_EXTENSIONS`, el set centralizado de extensiones de video (`.mp4`, `.webm`, `.mkv`, `.avi`, `.mov`, `.m4v`) y audio (`.mp3`, `.wav`, `.m4a`, `.flac`, `.ogg`, `.aac`, `.opus`) usado por `split_video.cjs` (limpieza de `2_parts/`) y `transcript_video.cjs` (filtro de archivos a transcribir). Whisper transcribe audio igual que video, sin pasos extra.
 
 **Por script:**
-- `generate_bundle.cjs` — recorre el árbol del proyecto (lista negra de dirs, whitelist de extensiones), emite un `.md` con secciones `<details>` por archivo. Acepta CLI arg o `PROJECT_PATH`. Falla con exit 1 si el directorio no existe. Salida: `~/Documents/dev-tools/code/1_raw/BUNDLE.md`.
-- `split_markdown.cjs` — divide un `.md` grande por líneas usando stream, respeta bloques de código. Limpia `2_parts/` antes de escribir. Sin args: lee `~/Documents/dev-tools/code/1_raw/BUNDLE.md` y escribe en `~/Documents/dev-tools/code/2_parts/`. Con args: comportamiento legacy (escribe junto al input).
-- `split_video.cjs` — lee duración con ffmpeg, calcula segmentos iguales, corta con `-c copy`. Limpia `2_parts/` antes de escribir (vía `MEDIA_EXTENSIONS`). Video/audio corto (≤ umbral): copia como parte única. Lee CLI arg, `VIDEO_PATH` o `.last_video`. Umbral configurable via `DEV_TOOLS_SPLIT_SECONDS`. Salida: `~/Documents/dev-tools/media/2_parts/`.
+- `generate_bundle.cjs` — recorre el árbol del proyecto (lista negra de dirs, whitelist de extensiones), emite un `.md` con secciones `<details>` por archivo. Omite credenciales (por nombre y por clave privada en el contenido, lista en `SECRET_FILE_NAMES`) y avisa cuáles; no sigue enlaces simbólicos. Acepta CLI arg o `PROJECT_PATH`. Falla con exit 1 si la ruta no existe o no es un directorio. Salida: `~/Documents/dev-tools/code/1_raw/BUNDLE.md`.
+- `split_markdown.cjs` — divide un `.md` grande por líneas usando stream, respeta bloques de código. Limpia `2_parts/` antes de escribir. Sin args: lee `~/Documents/dev-tools/code/1_raw/BUNDLE.md` y escribe en `~/Documents/dev-tools/code/2_parts/`. Con args: escribe junto al input y limpia solo las partes `<nombre>_partNN` de ese archivo; los demás `.md` de la carpeta no se tocan.
+- `split_video.cjs` — lee duración con ffmpeg, calcula segmentos iguales, corta con `-c copy`. Limpia `2_parts/` antes de escribir (vía `MEDIA_EXTENSIONS`), recién cuando el video nuevo es válido; rechaza un video que esté dentro de `2_parts/`. Video/audio corto (≤ umbral): copia como parte única. Lee CLI arg, `VIDEO_PATH` o `.last_video`. Umbral configurable via `DEV_TOOLS_SPLIT_SECONDS`. Salida: `~/Documents/dev-tools/media/2_parts/`.
 - `download_video.cjs` — dual behavior según CLI arg/`DOWNLOAD_URL`: si es URL (`http://`/`https://`), verifica `yt-dlp` y descarga en 720p en `1_downloads/`; si es ruta local (video o audio), verifica que el archivo exista y lo registra directamente. En ambos casos persiste la ruta en `.last_video`.
 - `transcript_video.cjs` — selecciona un motor de transcripción vía `selectEngine()` (default `whisper`, override con `TRANSCRIBER_ENGINE`), valida su disponibilidad (`engine.checkAvailable()`), escanea `~/Documents/dev-tools/media/2_parts/` por archivos de video o audio (vía `MEDIA_EXTENSIONS`), limpia `3_transcripts/` antes de transcribir y delega cada parte a `engine.transcribe({ inputFile, outputDir })`. No contiene lógica específica de ningún motor. Salida: `~/Documents/dev-tools/media/3_transcripts/`.
 

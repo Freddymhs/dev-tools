@@ -7,21 +7,30 @@ loadEnv();
 
 const { CODE_RAW, CODE_PARTS } = require('./lib/paths.cjs');
 
+// Con un archivo por argumento la salida es la carpeta del usuario: solo se limpian
+// las partes que este script generó para ese mismo archivo, nunca otros .md.
+const isOwnPart = (fileName, baseName, ext) => {
+  const prefix = `${baseName}_part`;
+  if (!fileName.startsWith(prefix) || !fileName.endsWith(ext)) return false;
+  const partNumber = fileName.slice(prefix.length, fileName.length - ext.length);
+  return /^\d+$/.test(partNumber);
+};
+
 async function splitMarkdown(inputFile, maxLines, outputDir) {
   if (!fs.existsSync(inputFile)) {
     console.error(`Error: No se encontró el archivo ${inputFile}`);
     process.exit(1);
   }
 
+  const ext = path.extname(inputFile);
+  const baseName = path.basename(inputFile, ext);
+
   if (fs.existsSync(outputDir)) {
     fs.readdirSync(outputDir)
-      .filter((f) => f.endsWith('.md'))
+      .filter((f) => isOwnPart(f, baseName, ext))
       .forEach((f) => fs.unlinkSync(path.join(outputDir, f)));
   }
   fs.mkdirSync(outputDir, { recursive: true });
-
-  const ext = path.extname(inputFile);
-  const baseName = path.basename(inputFile, ext);
 
   const fileStream = fs.createReadStream(inputFile);
   const rl = readline.createInterface({
@@ -71,4 +80,7 @@ const outputDir = args[0]
   : CODE_PARTS;
 
 console.log(`Iniciando división de ${inputFile} en bloques de aprox. ${maxLines} líneas...`);
-splitMarkdown(inputFile, maxLines, outputDir).catch(console.error);
+splitMarkdown(inputFile, maxLines, outputDir).catch((err) => {
+  console.error(err);
+  process.exit(1);
+});

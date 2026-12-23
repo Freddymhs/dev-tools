@@ -1,4 +1,4 @@
-const { execSync } = require("child_process");
+const { execFileSync, spawnSync } = require("child_process");
 const fs = require("fs");
 const path = require("path");
 const { loadEnv } = require("./lib/env.cjs");
@@ -36,26 +36,38 @@ if (!fs.existsSync(absolutePath)) {
   process.exit(1);
 }
 
-// Limpiar parts viejos antes de crear nuevos (evita acumulación entre runs)
+const isInsidePartsDir = path.dirname(absolutePath) === path.resolve(PARTS_DIR);
+if (isInsidePartsDir) {
+  console.error(`El video está en ${PARTS_DIR}, que se limpia en cada corrida. Moverlo a otra carpeta.`);
+  process.exit(1);
+}
+
+const ext = path.extname(absolutePath);
+const baseName = path.basename(absolutePath, ext);
+
+// Sin archivo de salida ffmpeg siempre termina con error; los datos del video van por stderr.
+const { stderr: videoInfo, error: ffmpegError } = spawnSync("ffmpeg", ["-i", absolutePath], { encoding: "utf8" });
+if (ffmpegError) {
+  const isMissing = ffmpegError.code === "ENOENT";
+  console.error(isMissing ? "ffmpeg no está instalado. Instalarlo con el gestor de paquetes del sistema." : ffmpegError.message);
+  process.exit(1);
+}
+
+// Anclado al inicio de línea: ffmpeg también imprime el nombre del archivo.
+const match = videoInfo.match(/^\s*Duration:\s*(\d+):(\d+):(\d+)\.(\d+)/m);
+if (!match) {
+  console.error("No se pudo leer la duración del video.");
+  process.exit(1);
+}
+
+// Limpiar parts viejos recién cuando el video nuevo es válido (evita acumulación entre
+// runs sin perder lo anterior si el archivo no sirve)
 if (fs.existsSync(PARTS_DIR)) {
   fs.readdirSync(PARTS_DIR)
     .filter((f) => MEDIA_EXTENSIONS.has(path.extname(f).toLowerCase()))
     .forEach((f) => fs.unlinkSync(path.join(PARTS_DIR, f)));
 }
 fs.mkdirSync(PARTS_DIR, { recursive: true });
-
-const ext = path.extname(absolutePath);
-const baseName = path.basename(absolutePath, ext);
-
-const durationRaw = execSync(
-  `ffmpeg -i "${absolutePath}" 2>&1 | grep Duration`
-).toString();
-
-const match = durationRaw.match(/Duration:\s*(\d+):(\d+):(\d+)\.(\d+)/);
-if (!match) {
-  console.error("No se pudo leer la duración del video.");
-  process.exit(1);
-}
 
 const totalSeconds =
   parseInt(match[1]) * 3600 + parseInt(match[2]) * 60 + parseInt(match[3]);
@@ -85,11 +97,11 @@ Array.from({ length: partsCount }, (_, i) => i).forEach((i) => {
   const outputFile = path.join(PARTS_DIR, `${baseName}_parte${i + 1}${ext}`);
   const isLast = i === partsCount - 1;
 
-  const cmd = isLast
-    ? `ffmpeg -y -i "${absolutePath}" -ss ${formatTime(start)} -c copy "${outputFile}"`
-    : `ffmpeg -y -i "${absolutePath}" -ss ${formatTime(start)} -t ${formatTime(partDuration)} -c copy "${outputFile}"`;
+  const durationArgs = isLast ? [] : ["-t", formatTime(partDuration)];
 
-  execSync(cmd);
+  execFileSync("ffmpeg", [
+    "-y", "-i", absolutePath, "-ss", formatTime(start), ...durationArgs, "-c", "copy", outputFile,
+  ]);
   console.log(`Parte ${i + 1}: ${formatTime(start)} → ${isLast ? "final" : formatTime(start + partDuration)}`);
 });
 

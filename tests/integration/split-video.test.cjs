@@ -3,7 +3,9 @@ const { test, describe, after } = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('fs');
 const path = require('path');
-const { createTestDir, makeEnv, runScript, FIXTURES } = require('../helpers/setup.cjs');
+const {
+  createTestDir, makeEnv, runScript, FIXTURES, HOSTILE_TEXT, canaryPath,
+} = require('../helpers/setup.cjs');
 
 // Umbral pequeño para tests: 30s → long.mp4 (90s) se divide en 3 partes
 const SPLIT_SECONDS = '30';
@@ -122,5 +124,93 @@ describe('split_video.cjs', () => {
     assert.equal(result.status, 0, `stderr: ${result.stderr}`);
     const parts = fs.readdirSync(path.join(ctx.dir, 'media', '2_parts'));
     assert.equal(parts.length, 1);
+  });
+});
+
+describe('split_video.cjs con un nombre de archivo hostil', () => {
+  const splitHostile = (t, fixture) => {
+    const ctx = createTestDir();
+    t.after(() => ctx.cleanup());
+    const videoPath = path.join(ctx.dir, `${HOSTILE_TEXT}.mp4`);
+    fs.copyFileSync(path.join(FIXTURES, fixture), videoPath);
+    const env = makeEnv(ctx.dir, { CANARY: canaryPath(ctx.dir), DEV_TOOLS_SPLIT_SECONDS: SPLIT_SECONDS });
+    const result = runScript('split_video.cjs', env, [videoPath]);
+    return { ctx, result, partsDir: path.join(ctx.dir, 'media', '2_parts') };
+  };
+
+  test('video corto: se copia con su nombre y no se ejecuta nada', (t) => {
+    const { ctx, result, partsDir } = splitHostile(t, 'short.mp4');
+    assert.equal(result.status, 0, `stderr: ${result.stderr}`);
+    assert.deepEqual(fs.readdirSync(partsDir), [`${HOSTILE_TEXT}_parte1.mp4`]);
+    assert.ok(!fs.existsSync(canaryPath(ctx.dir)), 'el nombre ejecutó un comando');
+  });
+
+  test('video largo: se corta en 3 partes con contenido y no se ejecuta nada', (t) => {
+    const { ctx, result, partsDir } = splitHostile(t, 'long.mp4');
+    assert.equal(result.status, 0, `stderr: ${result.stderr}`);
+    const parts = fs.readdirSync(partsDir);
+    assert.equal(parts.length, 3, `partes: ${parts}`);
+    parts.forEach((part) => assert.ok(fs.statSync(path.join(partsDir, part)).size > 0));
+    assert.ok(!fs.existsSync(canaryPath(ctx.dir)), 'el nombre ejecutó un comando');
+  });
+});
+
+describe('split_video.cjs no pierde archivos ni confunde datos', () => {
+  const setup = (t) => {
+    const ctx = createTestDir();
+    t.after(() => ctx.cleanup());
+    const partsDir = path.join(ctx.dir, 'media', '2_parts');
+    fs.mkdirSync(partsDir, { recursive: true });
+    fs.copyFileSync(path.join(FIXTURES, 'short.mp4'), path.join(partsDir, 'anterior_parte1.mp4'));
+    return { ctx, partsDir };
+  };
+
+  test('un archivo que no es video falla sin borrar las partes anteriores', (t) => {
+    const { ctx, partsDir } = setup(t);
+    const notVideo = path.join(ctx.dir, 'roto.mp4');
+    fs.writeFileSync(notVideo, 'esto no es un video');
+
+    const result = runScript('split_video.cjs', makeEnv(ctx.dir), [notVideo]);
+
+    assert.notEqual(result.status, 0);
+    assert.match(result.stderr, /No se pudo leer la duración/);
+    assert.deepEqual(fs.readdirSync(partsDir), ['anterior_parte1.mp4']);
+  });
+
+  test('un video que está dentro de 2_parts se rechaza y no se borra', (t) => {
+    const { ctx, partsDir } = setup(t);
+    const result = runScript('split_video.cjs', makeEnv(ctx.dir), [path.join(partsDir, 'anterior_parte1.mp4')]);
+
+    assert.notEqual(result.status, 0);
+    assert.match(result.stderr, /se limpia en cada corrida/);
+    assert.deepEqual(fs.readdirSync(partsDir), ['anterior_parte1.mp4']);
+  });
+
+  test('sin ffmpeg instalado lo dice con un mensaje claro', (t) => {
+    const { ctx, partsDir } = setup(t);
+    const binDir = path.join(ctx.dir, 'bin');
+    fs.mkdirSync(binDir);
+    ['node', 'sh', 'grep'].forEach((name) => {
+      const target = name === 'node' ? process.execPath : `/bin/${name}`;
+      fs.symlinkSync(target, path.join(binDir, name));
+    });
+    const env = { ...makeEnv(ctx.dir), PATH: binDir };
+
+    const result = runScript('split_video.cjs', env, [path.join(FIXTURES, 'short.mp4')]);
+
+    assert.notEqual(result.status, 0);
+    assert.match(result.stderr, /ffmpeg no está instalado/);
+    assert.deepEqual(fs.readdirSync(partsDir), ['anterior_parte1.mp4']);
+  });
+
+  test('un nombre que dice "Duration: ..." no se toma como la duración real', (t) => {
+    const { ctx, partsDir } = setup(t);
+    const videoPath = path.join(ctx.dir, 'Duration: 00:00:01.00 x.mp4');
+    fs.copyFileSync(path.join(FIXTURES, 'long.mp4'), videoPath);
+
+    const result = runScript('split_video.cjs', makeEnv(ctx.dir, { DEV_TOOLS_SPLIT_SECONDS: SPLIT_SECONDS }), [videoPath]);
+
+    assert.equal(result.status, 0, `stderr: ${result.stderr}`);
+    assert.equal(fs.readdirSync(partsDir).length, 3, 'long.mp4 dura 90s: son 3 partes de 30s');
   });
 });
